@@ -1,0 +1,45 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListBucketRequiredPrefixes",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::${BUCKET_NAME}",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "lake/*",
+            "audit/*",
+            "staging/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "ReadWriteBusinessAndAuditObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::${BUCKET_NAME}/lake/*",
+        "arn:aws:s3:::${BUCKET_NAME}/audit/*",
+        "arn:aws:s3:::${BUCKET_NAME}/staging/*"
+      ]
+    },
+    {
+      "Sid": "StartAndReadGlueCrawler",
+      "Effect": "Allow",
+      "Action": [
+        "glue:StartCrawler",
+        "glue:GetCrawler"
+      ],
+      "Resource": "arn:aws:glue:${AWS_REGION}:${AWS_ACCOUNT_ID}:crawler/${GLUE_CRAWLER_NAME}"
+    }
+  ]
+}

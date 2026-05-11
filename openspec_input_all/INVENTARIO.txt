@@ -1,0 +1,44 @@
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\GUIA_OPENSPEC_PASO_A_PASO.md
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\INVENTARIO.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\pema_lares_ddl.sql
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\pema_lares_openapi.yaml
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\pema_lares_perfiles_roles.md
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\pema_lares_rules.yaml
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\.gitignore
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\agile_out.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\check_coverage.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\check_headings.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\chrome
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\drawIOAppForChrome.html
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\ejecutores.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\extract_docx.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\extract_pdfs.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\extract_profiles.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\extract_profiles2.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\extract_sections.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\extract_sections2.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\find_last_path.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\find_profiles.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\out_ia.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\out_pi1.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\out_pi2.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\pdf_extract
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\profiles_pos.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_agile.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_ddl_end.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_ejecutores.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_ia.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_openapi_end.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_pi.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_pi2.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_real_content.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_resumen_end.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\read_rules_end.py
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\real_profiles.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\pdf_extract\Lares adaptación al PEMA pantallas V1.0.0.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\pdf_extract\metodología_agile_-_documento_solución_funcional_LARES_v1.0.0.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\pdf_extract\MIR-LARES-DSI-ARQUITECTURA (3).txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\pdf_extract\MIR-LARES-MANUAL_USUARIO.txt
+d:\Documentos_William_Saenz\medical_data\response-contabo\openspec_input_all\.notebook\tmp\pdf_extract\PEMA adaptación en LARES v1.0.0.txt

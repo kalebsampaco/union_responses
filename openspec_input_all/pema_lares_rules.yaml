@@ -1,0 +1,627 @@
+rules:
+  version: "1.0.0"
+  jurisdiction: ES
+  framework: PEMA
+  effective_date: "2026-06-12"
+
+  # =======================================================
+  # REGLAS DE PROCEDIMIENTO
+  # =======================================================
+  procedure_rules:
+
+    - id: BR-001
+      name: asignacion_automatica_frontera
+      description: >
+        Si el lugar de formulación es distinto de 'territorio' y la entrada no está autorizada,
+        LARES asigna automáticamente el procedimiento de frontera.
+      trigger: expediente.lugar_formulacion != 'territorio' AND expediente.entrada_autorizada == false
+      action: set expediente.procedimiento = 'frontera'
+      overridable: true
+      source: "Art. 42 APR; sección 4.2.1.1 doc PEMA-LARES"
+
+    - id: BR-002
+      name: asignacion_automatica_20pct
+      description: >
+        Si la nacionalidad del solicitante pertenece al grupo del 20% de tasa de reconocimiento,
+        se marca automáticamente el motivo 'nacionalidad_20pct' en el procedimiento correspondiente.
+        Si el lugar de formulación es territorio, el procedimiento pasa a acelerado.
+      trigger: solicitante.pertenece_20pct == true
+      action:
+        - add motivo 'nacionalidad_20pct' al procedimiento activo
+        - IF expediente.lugar_formulacion == 'territorio':
+            set expediente.procedimiento = 'acelerado'
+      overridable: true
+      source: "Art. 42j APR; sección 4.2.1 doc PEMA-LARES"
+
+    - id: BR-003
+      name: asignacion_automatica_pais_seguro
+      description: >
+        Si el país de origen del solicitante está en la lista europea o nacional de países seguros,
+        se marca automáticamente el motivo 'tercer_pais_seguro'.
+      trigger: solicitante.nacionalidad IN lista_paises_seguros
+      action: add motivo 'tercer_pais_seguro' al procedimiento activo
+      overridable: true
+      source: "Art. 38 APR; sección 4.2.1 doc PEMA-LARES"
+
+    - id: BR-004
+      name: restriccion_mena_motivos
+      description: >
+        Si el solicitante es MENA (menor no acompañado), solo se puede marcar como motivo de
+        procedimiento acelerado o frontera el motivo 'seguridad_nacional_orden_publico'.
+        El sistema debe bloquear cualquier otro motivo.
+      trigger: solicitante.mena_flag == true AND expediente.procedimiento IN ('acelerado','frontera')
+      action: restrict motivos TO ['seguridad_nacional_orden_publico']
+      overridable: false
+      source: "Art. 42 APR MENA; sección 4.2.1 doc PEMA-LARES"
+
+    - id: BR-005
+      name: restriccion_frontera_motivos_entrada
+      description: >
+        En procedimiento fronterizo, los motivos 'entrada_estancia_ilegal' y
+        'entrada_estancia_legal' están prohibidos. El sistema debe impedir su selección.
+      trigger: expediente.procedimiento == 'frontera'
+      action: block motivos ['entrada_estancia_ilegal','entrada_estancia_legal']
+      overridable: false
+      source: "Art. 42 APR; sección 4.2.1 doc PEMA-LARES"
+
+    - id: BR-006
+      name: restriccion_examen_sin_motivos
+      description: >
+        En procedimiento de examen (ordinario), no se permite seleccionar motivos de
+        procedimiento acelerado ni frontera.
+      trigger: expediente.procedimiento == 'examen'
+      action: block all motivos
+      overridable: false
+      source: "Sección 4.2.1 doc PEMA-LARES"
+
+    - id: BR-007
+      name: historico_cambio_procedimiento
+      description: >
+        Cualquier cambio de tipo de procedimiento debe quedar registrado en el histórico
+        con fecha, motivo y actor. El campo de motivo es obligatorio.
+      trigger: expediente.procedimiento CHANGED
+      action:
+        - insert pema_historial_procedimiento
+        - require campo motivo_cambio
+      overridable: false
+      source: "Sección 2.3.1 doc PEMA-LARES"
+
+  # =======================================================
+  # REGLAS DE FRONTERA Y PLAZOS
+  # =======================================================
+  border_rules:
+
+    - id: BR-010
+      name: calculo_plazos_frontera
+      description: >
+        Desde la fecha de registro de la solicitud en frontera, el sistema calcula
+        automáticamente: 6 semanas para resolución administrativa y 12 semanas para
+        sentencia de primera instancia (16 semanas si hay reubicación).
+      trigger: expediente.procedimiento == 'frontera' AND frontera.fecha_registro IS SET
+      action:
+        - set deadline_admin_6w  = fecha_registro + 6W
+        - set deadline_total_12w = fecha_registro + 12W
+        - set deadline_total_16w = fecha_registro + 16W  # si reubicacion_aplicable
+      overridable: false
+      source: "Art. 51 APR; sección 3.3 doc PEMA-LARES"
+
+    - id: BR-011
+      name: alerta_preventiva_6w
+      description: >
+        7 días antes del vencimiento de las 6 semanas administrativas, se emite
+        alerta a los equipos de resolución y recursos si no hay resolución dictada.
+      trigger: >
+        NOW >= deadline_admin_6w - 7 DAYS
+        AND frontera.resolucion_admin_dictada == false
+      action: emit alerta 'border_admin_deadline_6w' a [equipo_resolucion, equipo_recursos]
+      overridable: false
+      source: "Sección 3.3 doc PEMA-LARES"
+
+    - id: BR-012
+      name: alerta_preventiva_total
+      description: >
+        7 días antes del vencimiento del plazo total (12 o 16 semanas según aplique),
+        se emite alerta si no hay sentencia de primera instancia dictada.
+      trigger: >
+        NOW >= deadline_total_efectivo - 7 DAYS
+        AND frontera.sentencia_primera_instancia == false
+      action: emit alerta 'border_total_deadline' a [equipo_resolucion, equipo_recursos, ADEXTTRA, Acogida]
+      overridable: false
+      source: "Sección 3.3 doc PEMA-LARES"
+
+    - id: BR-013
+      name: entrada_territorio_por_plazo
+      description: >
+        Si al vencimiento del plazo total (12/16 semanas) no existe resolución
+        administrativa dictada o no hay sentencia de primera instancia, LARES registra
+        automáticamente la autorización de entrada a territorio y cambia el procedimiento.
+      trigger: >
+        NOW >= deadline_total_efectivo
+        AND (frontera.resolucion_admin_dictada == false
+             OR frontera.sentencia_primera_instancia == false)
+      action:
+        - set frontera.entrada_territorio_autorizada = true
+        - IF NOT frontera.resolucion_admin_dictada:
+            set expediente.procedimiento = procedimiento_territorio_correspondiente
+        - notify [ADEXTTRA, Acogida]
+      overridable: false
+      source: "Art. 51 APR; sección 3.3 doc PEMA-LARES"
+
+    - id: BR-014
+      name: cambio_frontera_a_territorio_art53
+      description: >
+        Cuando concurran causas del art. 53 APR (vulnerabilidad, garantías, médicas,
+        internamiento), se registra la causa, se autoriza la entrada y se cambia procedimiento.
+        La fecha de concurrencia de la causa es obligatoria.
+      trigger: causa_art53_APR IS SELECTED
+      action:
+        - require campo fecha_concurrencia_causa
+        - set frontera.entrada_territorio_autorizada = true
+        - set expediente.procedimiento = procedimiento_destino
+        - notify [ADEXTTRA, Acogida]
+      overridable: false
+      source: "Art. 53 APR; sección 3.3 doc PEMA-LARES"
+
+    - id: BR-015
+      name: capacidad_adecuada_exceso
+      description: >
+        Cuando el total diario de personas en procedimiento fronterizo supera la
+        capacidad adecuada (3.301 plazas, actualizable cada 15-oct desde 2027),
+        se genera informe de gestión y se permite iniciar notificación a la Comisión.
+      trigger: capacidad.total_actual >= capacidad.capacidad_total
+      action:
+        - emit alerta 'capacity_threshold_reached'
+        - generate informe_capacidad
+        - enable opcion 'notificar_comision_capacidad'
+      overridable: true
+      values:
+        capacidad_inicial: 3301
+        actualizacion: "cada 15 de octubre a partir de 2027"
+      source: "Art. 51 APR; sección 3.7 doc PEMA-LARES"
+
+    - id: BR-016
+      name: cupo_anual_frontera
+      description: >
+        Cuando el contador acumulado de resoluciones en frontera alcanza el cupo anual,
+        se emite alerta y se habilita la opción de notificar a la Comisión Europea.
+        Si la Comisión autoriza, se deja de aplicar procedimiento fronterizo a los
+        motivos 'nacionalidad_20pct' y 'informacion_falsa_documentos'; permanece
+        obligatorio 'seguridad_nacional_orden_publico'.
+      trigger: cupo.contador_actual >= cupo.cupo_maximo
+      action:
+        - emit alerta 'annual_quota_reached' a supervisor_frontera
+        - enable opcion 'notificar_comision_cupo'
+        - IF cupo.autorizado_por_comision == true:
+            block motivos ['nacionalidad_20pct_f','informacion_falsa_documentos_f']
+            set excepcion_por_cupo = true para estos motivos
+      overridable: false
+      values:
+        periodo_1:
+          inicio: "2026-06-12"
+          fin: "2027-06-12"
+          cupo: 6602
+        periodo_2:
+          inicio: "2027-06-13"
+          fin: "2027-10-14"
+          cupo: 9903
+      source: "Art. 51 APR; sección 3.8 doc PEMA-LARES"
+
+  # =======================================================
+  # REGLAS DE ENTREVISTA
+  # =======================================================
+  interview_rules:
+
+    - id: BR-020
+      name: entrevista_audio_obligatorio
+      description: >
+        Siempre que se celebre una entrevista, es obligatorio adjuntar el archivo de audio.
+      trigger: entrevista.realizada == true
+      action: require entrevista.audio_adjunto == true
+      overridable: false
+      source: "Sección 3.5 doc PEMA-LARES"
+
+    - id: BR-021
+      name: motivo_no_entrevista_obligatorio
+      description: >
+        Si no se celebra la entrevista de formalización, el motivo de ausencia es obligatorio.
+      trigger: >
+        entrevista.tipo_entrevista == 'formalizacion'
+        AND entrevista.realizada == false
+      action: require entrevista.motivo_no_entrevista
+      overridable: false
+      source: "Art. 13.11 APR; sección 3.5 doc PEMA-LARES"
+
+    - id: BR-022
+      name: no_comparecencia_genera_retirada_potencial
+      description: >
+        Si el motivo de no entrevista es 'no_comparecencia' o 'persona_en_fuga',
+        se vincula el expediente con el módulo de retiradas implícitas para evaluación.
+      trigger: entrevista.motivo_no_entrevista IN ('no_comparecencia','persona_en_fuga')
+      action:
+        - link to pema_retirada modulo (tipo='implicita')
+        - emit aviso a instructor
+      overridable: true
+      source: "Art. 41 APR; sección 3.5 doc PEMA-LARES"
+
+    - id: BR-023
+      name: firma_acta_o_motivo_obligatorio
+      description: >
+        Para cada entrevista documentada, debe registrarse si el solicitante firma el acta.
+        Si no firma, el campo de motivo de no firma es obligatorio.
+      trigger: entrevista.realizada == true
+      action:
+        - require entrevista.solicitante_firma_acta IS NOT NULL
+        - IF entrevista.solicitante_firma_acta == false:
+            require entrevista.motivo_no_firma
+      overridable: false
+      source: "Sección 3.5 doc PEMA-LARES"
+
+  # =======================================================
+  # REGLAS DE VALIDACIÓN Y VERSIONADO
+  # =======================================================
+  validation_rules:
+
+    - id: BR-030
+      name: version_flujo_por_fecha_formalizacion
+      description: >
+        Los expedientes formalizados a partir del 12 de junio de 2026 son POSTPEMA,
+        independientemente de cuándo se manifestó la voluntad.
+        Los formalizados antes son PREPEMA.
+      trigger: expediente.fecha_formalizacion IS SET
+      action:
+        - IF expediente.fecha_formalizacion >= '2026-06-12':
+            set expediente.version_flujo = 'POSTPEMA-v20260612'
+        - ELSE:
+            set expediente.version_flujo = 'PREPEMA'
+      overridable: false
+      source: "Sección 2.2 doc PEMA-LARES"
+
+    - id: BR-031
+      name: validacion_bandeja
+      description: >
+        Los expedientes recibidos de ADEXTTRA quedan en estado validado=false
+        hasta que personal OAR los revise. Un expediente no validado no puede
+        ser instruido sin aviso previo al instructor.
+      trigger: expediente.origen == 'ADEXTTRA'
+      action:
+        - set expediente.validado = false
+        - IF instruccion_intentada AND expediente.validado == false:
+            emit aviso 'expediente_no_validado' a instructor
+      overridable: true
+      source: "Sección 3.1.1.1 doc PEMA-LARES"
+
+    - id: BR-032
+      name: admisibilidad_paralela_al_fondo
+      description: >
+        El análisis de admisibilidad puede correr en paralelo al examen de fondo.
+        LARES no debe obligar a resolver sobre admisión antes de entrar al fondo.
+      trigger: expediente.fase IN ('INSTRUCCION')
+      action:
+        - allow admisibilidad y fondo en paralelo
+        - do NOT enforce secuencia admisibilidad -> fondo
+      overridable: false
+      source: "Sección 2.3.1 doc PEMA-LARES"
+
+    - id: BR-033
+      name: dublin_pi_en_paralelo
+      description: >
+        Cuando se detecta un hit de EURODAC y se crea un expediente Dublín,
+        el expediente PI asociado continúa su tramitación en paralelo.
+        LARES debe alertar al instructor PI cuando el DU se resuelva (traslado o somos responsables).
+      trigger: dublin.hit_flag == true
+      action:
+        - create expediente_DU linked to expediente_PI
+        - set expediente_PI.estado_dublin = 'en_tramitacion'
+        - ON dublin.estado_dublin CHANGED:
+            emit aviso a instructor_PI
+      overridable: false
+      source: "Sección 3.2 doc PEMA-LARES"
+
+  # =======================================================
+  # REGLAS DE PRIORIZACIÓN
+  # =======================================================
+  priority_rules:
+
+    - id: BR-040
+      name: prioridad_persona_internada_obligatoria
+      description: >
+        Si el solicitante está internado, la priorización es obligatoria.
+        LARES debe marcar automáticamente prioridad=true con motivo 'internado_obligatorio'.
+      trigger: solicitante.internado == true
+      action:
+        - set expediente.prioridad = true
+        - set expediente.motivo_prioridad = 'internado_obligatorio'
+      overridable: false
+      source: "Art. 34.5 APR; sección 4.2.2 doc PEMA-LARES"
+
+    - id: BR-041
+      name: prioridad_dublin_por_defecto
+      description: >
+        Los expedientes Dublín son prioritarios por defecto.
+        No requieren marcaje manual; la lógica Dublín los gestiona como prioritarios.
+      trigger: expediente.tipo_expediente == 'DU'
+      action: set expediente.prioridad = true (implícito, gestionado por módulo Dublín)
+      overridable: false
+      source: "Sección 4.2.2 doc PEMA-LARES"
+
+  # =======================================================
+  # REGLAS DE RETIRADA
+  # =======================================================
+  withdrawal_rules:
+
+    - id: BR-050
+      name: retirada_solo_antes_de_resolucion
+      description: >
+        La retirada de solicitud (desistimiento) solo puede producirse antes de que
+        se dicte la resolución. Una vez dictada, no se puede desistir salvo excepciones.
+      trigger: retirada.fecha_ocurrencia IS SET
+      action:
+        - IF expediente.sentido_decision IS NOT NULL:
+            block retirada UNLESS excepcion_aplicable
+        - ELSE:
+            allow retirada
+      overridable: true
+      source: "Sección 2.3.1 doc PEMA-LARES"
+
+    - id: BR-051
+      name: indicador_mensual_retiradas
+      description: >
+        Cada retirada registrada debe agregarse al indicador mensual de retiradas,
+        distinguiendo explícitas vs implícitas y si se ha interpuesto recurso.
+      trigger: pema_retirada INSERT
+      action:
+        - increment pema_indicador_retiradas.total_retiradas
+        - increment pema_indicador_retiradas[tipo]
+        - IF recurso_interpuesto: increment pema_indicador_retiradas.con_recurso
+      overridable: false
+      source: "Sección 3.6 doc PEMA-LARES"
+
+  # =======================================================
+  # REGLAS DE INTEGRACIÓN Y NOTIFICACIONES
+  # =======================================================
+  integration_rules:
+
+    - id: BR-060
+      name: notificacion_adexttra_cambio_procedimiento
+      description: >
+        Ante cualquier cambio de procedimiento que implique movimiento de frontera
+        a territorio, LARES notifica automáticamente a ADEXTTRA y a Acogida.
+      trigger: frontera.entrada_territorio_autorizada CHANGED TO true
+      action: notify [ADEXTTRA, Acogida] with { case_id, nuevo_procedimiento, fecha }
+      overridable: false
+      source: "Sección 3.3 doc PEMA-LARES"
+
+    - id: BR-061
+      name: consulta_eurodac_en_registro
+      description: >
+        En el momento del registro se lanza consulta a EURODAC.
+        El resultado (hits) se almacena y, si hay hit, se activa la lógica de Dublín.
+      trigger: expediente.fase CHANGED TO 'REGISTRO'
+      action:
+        - invoke EURODAC.consulta(applicant_id)
+        - IF hit: set dublin.hit_flag = true
+      overridable: true
+      source: "Sección 02 Solicitante - INF. BBDD EXTERNAS"
+
+    - id: BR-062
+      name: consulta_vis_en_registro
+      description: >
+        En el momento del registro se lanza consulta al VIS para verificar visados.
+        Se almacenan todos los visados devueltos con su estado.
+      trigger: expediente.fase CHANGED TO 'REGISTRO'
+      action: invoke VIS.consulta(applicant_id) AND store resultado
+      overridable: true
+      source: "Sección 02 Solicitante - INF. BBDD EXTERNAS"
+
+  # =======================================================
+  # REGLAS DE ACCESO Y PERFILES (v1.1.0 – desde Manual v1.7 y Metodología Ágil v1.0.0)
+  # =======================================================
+  profile_rules:
+
+    - id: BR-070
+      name: urgencia_automatica_cie
+      description: >
+        Las solicitudes con lugar de formalización en un CIE se marcan como urgentes
+        automáticamente al crear el expediente. No requiere intervención manual.
+      trigger: expediente.lugar_formulacion == 'CIE'
+      action:
+        - set expediente.tramitacion_urgente = true
+        - set motivo_urgencia = 'origen_cie'
+      overridable: false
+      source: "LARESDESA-17; Manual v1.7 – sección 4.1, Figura 90"
+      affected_profiles: [LARES_DGP_PE, LARES_SUPERVISOR_PE, LARES_GESTION_ADMINISTRATIVA_PE, LARES_INSTRUCTOR]
+
+    - id: BR-071
+      name: plazo_reexamen_2_dias_habiles
+      description: >
+        El reexamen de una inadmisión en Frontera/CIE debe presentarse en un plazo máximo
+        de 2 días hábiles desde la fecha y hora de la firma manual o biométrica de la
+        resolución de inadmisión. Si se supera el plazo, el sistema emite aviso y registra
+        el campo fuera_de_plazo = true.
+      trigger: reexamen.fecha_inicio_reexamen > inadmision.fecha_firma + 2 business_days
+      action:
+        - set reexamen.fuera_de_plazo = true
+        - emit alerta tipo 'reexamen_fuera_plazo'
+      overridable: false
+      source: "LARESDESA-20; APR Art.43.3"
+      affected_profiles: [LARES_DGP_PE, LARES_SUPERVISOR_PE, LARES_GESTION_ADMINISTRATIVA_PE, LARES_INSTRUCTOR]
+
+    - id: BR-072
+      name: formato_asunto_portafirmas
+      description: >
+        El asunto de los documentos enviados desde LARES al Portafirmas AGE debe seguir
+        estrictamente el formato: "Criterio de [Nombre y apellidos] – [Lugar formalización]".
+        El sistema construye el asunto automáticamente y lo envía en un tiempo máximo de 30 segundos.
+      trigger: documento.destino == 'portafirmas_age'
+      action:
+        - set documento.asunto = f"Criterio de {solicitante.nombre_completo} – {expediente.lugar_formulacion}"
+        - invoke SADPFIRMA.enviar(documento) TIMEOUT 30s
+      overridable: false
+      source: "LARESDESA-14"
+      affected_profiles: [LARES_INSTRUCTOR]
+
+    - id: BR-073
+      name: perfil_gestion_administrativa_sin_plantillas
+      description: >
+        El perfil LARES_GESTION_ADMINISTRATIVA_PE tiene el mismo alcance funcional que
+        LARES_SUPERVISOR_PE excepto en las funcionalidades de gestión de plantillas y
+        tramitación de expedientes, que no están disponibles.
+      trigger: usuario.perfil == 'LARES_GESTION_ADMINISTRATIVA_PE'
+      action:
+        - deny accion 'gestionar_plantillas'
+        - deny accion 'tramitar_expediente'
+      overridable: false
+      source: "LARESDESA-22; Manual v1.7 – sección 1.3"
+      affected_profiles: [LARES_GESTION_ADMINISTRATIVA_PE]
+
+    - id: BR-074
+      name: alta_solicitud_todos_perfiles_oar
+      description: >
+        Los perfiles LARES_SUPERVISOR_PE, LARES_GESTION_ADMINISTRATIVA_PE y LARES_INSTRUCTOR
+        pueden dar de alta nuevas solicitudes PI en Frontera/CIE con las mismas capacidades
+        que los perfiles DGP (alta de ficha de solicitante + inicio de presentación).
+      trigger: usuario.perfil IN ['LARES_SUPERVISOR_PE','LARES_GESTION_ADMINISTRATIVA_PE','LARES_INSTRUCTOR']
+               AND accion == 'alta_solicitud_frontera'
+      action: allow accion
+      overridable: false
+      source: "LARESDESA-23"
+      affected_profiles: [LARES_SUPERVISOR_PE, LARES_GESTION_ADMINISTRATIVA_PE, LARES_INSTRUCTOR]
+
+  # =======================================================
+  # REGLAS DE IA (Módulo Inteligencia Artificial)
+  # =======================================================
+  ia_rules:
+
+    - id: BR-080
+      name: deteccion_similitudes_biometria
+      description: >
+        Al registrar un nuevo solicitante, LARES-IA compara biometría y datos de filiación
+        contra el repositorio existente. Si el score de similitud es >= 0.85, crea un
+        registro en pema_similitud con estado 'pendiente_revision' y notifica al Supervisor.
+      trigger: solicitante.created OR solicitante.biometria_actualizada
+      action:
+        - invoke IA.compararBiometria(applicant_id)
+        - IF score >= 0.85: create pema_similitud(tipo='duplicado_posible', estado='pendiente_revision')
+        - emit alerta a LARES_SUPERVISOR
+      overridable: false
+      source: "Manual v1.7 – sección 17.3"
+
+    - id: BR-081
+      name: deteccion_mafia_fraude
+      description: >
+        El módulo IA analiza patrones entre expedientes (mismos relatos, intérpretes, abogados,
+        rutas de viaje coincidentes) para detectar posibles redes de mafia o fraude.
+        Si el score de fraude es >= 0.80 se crea un caso en pema_caso_fraude con estado
+        'pendiente_revision' y se notifica al Instructor y Supervisor asignados.
+        Análisis basado en técnicas de big data sobre el relato de la entrevista y datos del expediente.
+        El umbral (>= 0.80) es configurable por administrador del sistema.
+        El usuario (Instructor/Supervisor) confirma o descarta cada caso desde la vista "POSIBLES CASOS DE MAFIA O FRAUDE".
+        Accesible también desde el listado de expedientes mediante el botón "Revisar mafias".
+      trigger: scheduled (diario) OR expediente.instruccion_completada
+      action:
+        - invoke IA.analizarPatronesFraude()
+        - IF score_fraude >= 0.80: create pema_caso_fraude
+        - emit alerta a [LARES_INSTRUCTOR, LARES_SUPERVISOR]
+      overridable: false
+      source: "Manual v1.7 – sección 17.4"
+
+  # =======================================================
+  # REGLAS DE TRAMITACIÓN PI (desde Manual v1.7 – capítulo 4)
+  # =======================================================
+  tramitacion_rules:
+
+    - id: BR-090
+      name: plazo_admision_tramite_territorio
+      description: >
+        El Instructor dispone de 1 mes desde la presentación de la solicitud en Territorio
+        para emitir la resolución de Admisión a Trámite.
+        Transcurrido el plazo sin resolución, opera el silencio administrativo favorable (admisión automática).
+        LARES genera alertas preventivas con antelación suficiente; la vista de alertas muestra
+        los expedientes ordenados por prioridad (urgentes primero, normales después).
+      trigger: expediente.presentacion_finalizada AND origen != (FRONTERIZO, CIE)
+      action:
+        - set deadline = fecha_presentacion + 1 month
+        - emit alerta_normal cuando queden N días (configurable)
+        - IF deadline_reached AND no resolución: admitir_a_tramite_automatico = true
+      overridable: false
+      source: "Manual v1.7 – sección Alertas (cap. 17)"
+
+    - id: BR-091
+      name: plazo_admision_tramite_frontera_cie
+      description: >
+        Para solicitudes en Frontera o CIE el plazo de admisión a trámite es de 96 horas.
+        Si no se emite resolución en ese plazo opera el silencio administrativo favorable,
+        lo cual puede ser un problema de seguridad si el individuo supone un riesgo.
+        LARES genera alerta urgente con anticipación configurable.
+        Afecta a los perfiles LARES_DGP_PE y LARES_INSTRUCTOR asignados.
+      trigger: expediente.presentacion_finalizada AND origen IN (FRONTERIZO, CIE)
+      action:
+        - set deadline = fecha_presentacion + 96 hours
+        - emit alerta_urgente cuando queden N horas (configurable)
+        - IF deadline_reached AND no resolución: admitir_a_tramite_automatico = true
+      overridable: false
+      source: "Manual v1.7 – sección Alertas (cap. 17)"
+
+    - id: BR-092
+      name: marcado_automatico_mena
+      description: >
+        LARES marca automáticamente el tipo de vulnerabilidad "MENA" cuando se cumplen
+        ambas condiciones: (1) la fecha de nacimiento indica que el individuo es menor de edad
+        y (2) el expediente es una solicitud principal (no extensión ni reagrupación).
+        Paralelamente, se marca el tipo de vulnerabilidad "Menores" si solo se cumple la condición (1).
+      trigger: solicitante.fecha_nacimiento_set OR expediente.tipo_set
+      action:
+        - IF age < 18: set vulnerabilidad['Menores'] = true
+        - IF age < 18 AND expediente.tipo = 'PRINCIPAL': set vulnerabilidad['MENA'] = true
+      overridable: true
+      source: "Manual v1.7 – sección 4.2.5 Sub-pestaña Situaciones de Vulnerabilidad"
+
+    - id: BR-093
+      name: urgencia_automatica_origen_fronterizo
+      description: >
+        Si el campo "Origen de la petición" es PUESTO FRONTERIZO o CIE, LARES configura
+        automáticamente la solicitud como urgente (tramitación urgente).
+        Esto reduce el plazo de instrucción de 6 meses (ordinario) a 3 meses (urgente)
+        para alertas relacionadas con el plazo de instrucción de los expedientes.
+      trigger: expediente.origen_peticion_set
+      action:
+        - IF origen IN ('PUESTO_FRONTERIZO', 'CIE'): expediente.tramitacion = 'URGENTE'
+        - set plazo_instruccion = 3 months
+      overridable: false
+      source: "Manual v1.7 – sección 4.2.6 Datos Generales de la Solicitud"
+
+    - id: BR-094
+      name: asignacion_instructor_por_unidad_familiar
+      description: >
+        LARES asigna todos los expedientes de los individuos pertenecientes a la misma
+        Unidad Familiar al mismo Instructor. Los expedientes son mostrados juntos en las
+        vistas de Admisión a Trámite y Elevación a CIAR, de forma que el usuario puede
+        grabar la decisión individual de cada uno teniendo en cuenta al resto.
+        La acción masiva de reasignación (Supervisor) también respeta la unidad familiar.
+      trigger: expediente.presentacion_finalizada
+      action:
+        - group expedientes_by unidad_familiar_id
+        - assign_to_same instructores_compatible_with(nacionalidad)
+      overridable: true
+      overrideBy: LARES_SUPERVISOR
+      source: "Manual v1.7 – sección 4.2.6 Relaciones, Unidad Familiar"
+
+    - id: BR-095
+      name: acciones_masivas_ejecucion_asincrona
+      description: >
+        Las acciones masivas (asignación instructor, carga ACNUR, propuesta resolución+CIAR)
+        se ejecutan en segundo plano de forma asíncrona. El usuario puede seguir trabajando
+        mientras el sistema procesa la operación.
+        El seguimiento se realiza desde "Control de acciones" en el menú principal.
+        En caso de error parcial (algunos expedientes fallan), el sistema permite relanzar
+        únicamente los expedientes fallidos mediante el botón "REINTENTAR".
+        Tipos de acción masiva (3): asignacion_instructor, carga_informe_acnur, propuesta_resolucion_ciar.
+      trigger: usuario.lanza_accion_masiva
+      action:
+        - create pema_accion_masiva(tipo, estado='en_proceso')
+        - process async para cada expediente seleccionado
+        - update pema_accion_masiva.estado = ('completado' | 'completado_con_errores')
+        - IF errores: habilitar opción REINTENTAR para expedientes fallidos
+      overridable: false
+      source: "Manual v1.7 – sección 17.2 Acciones masivas sobre expedientes"
+

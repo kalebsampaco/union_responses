@@ -1,0 +1,1844 @@
+openapi: 3.1.0
+info:
+  title: LARES-PEMA API
+  version: 1.0.0
+  description: >
+    API del sistema LARES adaptado al Pacto Europeo sobre Migración y Asilo (PEMA).
+    Cubre gestión de solicitantes, expedientes, entrevistas, procedimiento fronterizo,
+    Dublín y reporting a la Comisión Europea.
+    Jurisdicción: España (ES).
+  contact:
+    name: DG Protección Internacional - Ministerio del Interior
+
+servers:
+  - url: https://lares.interior.gob.es/api/v1
+    description: Producción
+
+tags:
+  - name: solicitantes
+  - name: expedientes
+  - name: procedimiento
+  - name: entrevistas
+  - name: frontera
+  - name: dublin
+  - name: indicadores
+  - name: reporting
+  - name: alertas
+    description: Alertas de plazos PEMA (LARES-ALERTAS)
+  - name: citas
+    description: Gestión de citas (LARES-CITAS)
+  - name: ciar
+    description: Comisión Interministerial de Asilo y Refugio (LARES-CIAR)
+  - name: ia
+    description: Módulo de Inteligencia Artificial – similitudes y fraude
+  - name: acciones-masivas
+    description: Acciones masivas sobre expedientes
+
+# -------------------------------------------------------
+# PATHS
+# -------------------------------------------------------
+paths:
+
+  # ---- SOLICITANTES ----
+  /solicitantes:
+    post:
+      tags: [solicitantes]
+      operationId: createSolicitante
+      summary: Alta de solicitante con datos mínimos (triaje/formulación)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitanteInput"
+      responses:
+        "201":
+          description: Solicitante creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Solicitante"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /solicitantes/{applicantId}:
+    get:
+      tags: [solicitantes]
+      operationId: getSolicitante
+      summary: Obtener datos completos de un solicitante
+      parameters:
+        - $ref: "#/components/parameters/applicantId"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Solicitante"
+          description: OK
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [solicitantes]
+      operationId: updateSolicitante
+      summary: Actualizar datos del solicitante
+      parameters:
+        - $ref: "#/components/parameters/applicantId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolicitantePatch"
+      responses:
+        "200":
+          description: Actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Solicitante"
+
+  /solicitantes/{applicantId}/vulnerabilidad:
+    put:
+      tags: [solicitantes]
+      operationId: setVulnerabilidad
+      summary: Registrar/actualizar evaluación de vulnerabilidad
+      parameters:
+        - $ref: "#/components/parameters/applicantId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VulnerabilidadInput"
+      responses:
+        "200":
+          description: Vulnerabilidad actualizada
+
+  /solicitantes/{applicantId}/ubicaciones:
+    get:
+      tags: [solicitantes]
+      operationId: getHistoricoUbicaciones
+      summary: Histórico de ubicaciones físicas del solicitante
+      parameters:
+        - $ref: "#/components/parameters/applicantId"
+      responses:
+        "200":
+          description: Lista de ubicaciones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Ubicacion"
+    post:
+      tags: [solicitantes]
+      operationId: addUbicacion
+      summary: Registrar cambio de ubicación
+      parameters:
+        - $ref: "#/components/parameters/applicantId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UbicacionInput"
+      responses:
+        "201":
+          description: Ubicación registrada
+
+  # ---- EXPEDIENTES ----
+  /expedientes:
+    post:
+      tags: [expedientes]
+      operationId: createExpediente
+      summary: Crear expediente de PI, AP o Dublín
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpedienteInput"
+      responses:
+        "201":
+          description: Expediente creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expediente"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+    get:
+      tags: [expedientes]
+      operationId: listExpedientes
+      summary: Listar y filtrar expedientes
+      parameters:
+        - name: procedimiento
+          in: query
+          schema:
+            $ref: "#/components/schemas/TipoProcedimiento"
+        - name: fase
+          in: query
+          schema:
+            $ref: "#/components/schemas/FaseProcedimiento"
+        - name: prioridad
+          in: query
+          schema:
+            type: boolean
+        - name: version_flujo
+          in: query
+          schema:
+            type: string
+            example: "POSTPEMA-v20260612"
+        - name: max_fecha_resolucion_desde
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Lista de expedientes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExpedienteResumen"
+
+  /expedientes/{caseId}:
+    get:
+      tags: [expedientes]
+      operationId: getExpediente
+      summary: Obtener expediente completo
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expediente"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [expedientes]
+      operationId: updateExpediente
+      summary: Actualizar datos del expediente
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpedientePatch"
+      responses:
+        "200":
+          description: Actualizado
+
+  /expedientes/{caseId}/validar:
+    post:
+      tags: [expedientes]
+      operationId: validarExpediente
+      summary: Mover expediente de estado no-validado a validado
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fase_validacion]
+              properties:
+                fase_validacion:
+                  type: string
+                  enum: [registro, formalizacion]
+                validado_por:
+                  type: string
+      responses:
+        "200":
+          description: Expediente validado
+
+  # ---- PROCEDIMIENTO ----
+  /expedientes/{caseId}/procedimiento:
+    put:
+      tags: [procedimiento]
+      operationId: setProcedimiento
+      summary: Asignar o cambiar tipo de procedimiento
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcedimientoInput"
+      responses:
+        "200":
+          description: Procedimiento actualizado
+        "422":
+          description: Regla de negocio violada (ej. motivo no permitido para MENA)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuleViolation"
+
+  /expedientes/{caseId}/procedimiento/historico:
+    get:
+      tags: [procedimiento]
+      operationId: getHistoricoProcedimiento
+      summary: Histórico de cambios de procedimiento
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      responses:
+        "200":
+          description: Lista de cambios
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CambioProcedimiento"
+
+  /expedientes/{caseId}/prioridad:
+    put:
+      tags: [procedimiento]
+      operationId: setPrioridad
+      summary: Marcar o desmarcar priorización de una solicitud
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrioridadInput"
+      responses:
+        "200":
+          description: Prioridad actualizada
+
+  /expedientes/{caseId}/retirada:
+    post:
+      tags: [procedimiento]
+      operationId: registrarRetirada
+      summary: Registrar retirada explícita o implícita de la solicitud
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RetiradaInput"
+      responses:
+        "201":
+          description: Retirada registrada
+
+  # ---- ENTREVISTAS ----
+  /expedientes/{caseId}/entrevistas:
+    get:
+      tags: [entrevistas]
+      operationId: listEntrevistas
+      summary: Listar entrevistas de un expediente
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      responses:
+        "200":
+          description: Lista de entrevistas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Entrevista"
+    post:
+      tags: [entrevistas]
+      operationId: createEntrevista
+      summary: Registrar una nueva entrevista en el expediente
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntrevistaInput"
+      responses:
+        "201":
+          description: Entrevista registrada
+
+  /expedientes/{caseId}/entrevistas/{interviewId}/documentos:
+    post:
+      tags: [entrevistas]
+      operationId: uploadDocumentoEntrevista
+      summary: Adjuntar audio, acta o transcripción a una entrevista
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+        - name: interviewId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                tipo:
+                  type: string
+                  enum: [audio, informe, transcripcion]
+                archivo:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Documento adjuntado
+
+  # ---- FRONTERA ----
+  /expedientes/{caseId}/frontera/plazos:
+    get:
+      tags: [frontera]
+      operationId: getPlazos
+      summary: Obtener estado de plazos frontera (6w, 12/16w) y alertas activas
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      responses:
+        "200":
+          description: Estado de plazos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EstadoPlazos"
+
+  /expedientes/{caseId}/frontera/entrada-territorio:
+    post:
+      tags: [frontera]
+      operationId: autorizarEntradaTerritorio
+      summary: Registrar autorización de entrada a territorio y cambio de procedimiento
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntradaTerritorioInput"
+      responses:
+        "200":
+          description: Entrada registrada y notificaciones enviadas
+
+  # ---- DUBLÍN ----
+  /expedientes/{caseId}/dublin:
+    get:
+      tags: [dublin]
+      operationId: getDublinLink
+      summary: Estado del vínculo Dublín del expediente
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      responses:
+        "200":
+          description: Información Dublín
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DublinLink"
+    put:
+      tags: [dublin]
+      operationId: updateDublinLink
+      summary: Actualizar estado del procedimiento Dublín
+      parameters:
+        - $ref: "#/components/parameters/caseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DublinLinkInput"
+      responses:
+        "200":
+          description: Actualizado
+
+  # ---- INDICADORES ----
+  /indicadores/capacidad-adecuada:
+    get:
+      tags: [indicadores]
+      operationId: getCapacidadAdecuada
+      summary: Estado actual de capacidad adecuada y uso frontera
+      responses:
+        "200":
+          description: Estado de capacidad
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapacidadAdecuada"
+
+  /indicadores/cupo-frontera:
+    get:
+      tags: [indicadores]
+      operationId: getCupoFrontera
+      summary: Estado del cupo anual de procedimiento fronterizo
+      responses:
+        "200":
+          description: Estado del cupo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CupoFrontera"
+
+  /indicadores/retiradas:
+    get:
+      tags: [indicadores]
+      operationId: getIndicadorRetiradas
+      summary: Indicador mensual de retiradas explícitas e implícitas
+      parameters:
+        - name: mes
+          in: query
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+            example: "2026-06"
+      responses:
+        "200":
+          description: Datos de retiradas del mes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IndicadorRetiradas"
+
+  # ---- REPORTING ----
+  /reporting/comision-europea:
+    post:
+      tags: [reporting]
+      operationId: generateReportComision
+      summary: Generar paquete de reporte para la Comisión Europea
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tipo]
+              properties:
+                tipo:
+                  type: string
+                  enum: [capacidad_adecuada, cupo_maximo, mensual_activo]
+                periodo_inicio:
+                  type: string
+                  format: date
+                periodo_fin:
+                  type: string
+                  format: date
+      responses:
+        "200":
+          description: Paquete de reporte generado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReporteComision"
+
+  # -------------------------------------------------------
+  # ALERTAS (LARES-ALERTAS)
+  # -------------------------------------------------------
+  /alertas:
+    get:
+      tags: [alertas]
+      operationId: listAlertas
+      summary: Listar alertas activas (PEMA)
+      description: >
+        Devuelve las alertas de plazos pendientes según el perfil del usuario autenticado.
+        Ordenadas por días_restantes ASC.
+      parameters:
+        - name: tipo_alerta
+          in: query
+          schema:
+            type: string
+            enum:
+              - deadline_admision_frontera
+              - deadline_admin_6w
+              - deadline_total_12w
+              - deadline_total_16w
+              - reexamen_fuera_plazo
+              - solicitud_urgente_cie
+              - solicitud_urgente_manual
+        - name: estado
+          in: query
+          schema:
+            type: string
+            enum: [pendiente, leida, resuelta, escalada]
+        - name: expediente_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Lista de alertas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alerta"
+
+  /alertas/{alertaId}/leer:
+    patch:
+      tags: [alertas]
+      operationId: marcarAlertaLeida
+      summary: Marcar alerta como leída
+      parameters:
+        - name: alertaId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Alerta marcada como leída
+
+  # -------------------------------------------------------
+  # CITAS (LARES-CITAS)
+  # -------------------------------------------------------
+  /citas:
+    get:
+      tags: [citas]
+      operationId: listCitas
+      summary: Listar citas
+      parameters:
+        - name: applicant_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: tipo_cita
+          in: query
+          schema:
+            type: string
+            enum: [formulacion, presentacion, segunda_entrevista, reexamen]
+        - name: fecha_desde
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: fecha_hasta
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Lista de citas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Cita"
+    post:
+      tags: [citas]
+      operationId: crearCita
+      summary: Crear nueva cita
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CitaInput"
+      responses:
+        "201":
+          description: Cita creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Cita"
+
+  /citas/{citaId}:
+    patch:
+      tags: [citas]
+      operationId: modificarCita
+      summary: Modificar o cancelar cita
+      parameters:
+        - name: citaId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fecha_cita:
+                  type: string
+                  format: date-time
+                estado:
+                  type: string
+                  enum: [confirmada, cancelada, modificada]
+                motivo_cancelacion:
+                  type: string
+      responses:
+        "200":
+          description: Cita actualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Cita"
+
+  # -------------------------------------------------------
+  # CIAR (LARES-CIAR)
+  # -------------------------------------------------------
+  /ciar:
+    get:
+      tags: [ciar]
+      operationId: listCiarSesiones
+      summary: Listar sesiones CIAR
+      parameters:
+        - name: estado
+          in: query
+          schema:
+            type: string
+            enum: [planificada, abierta, celebrada, cancelada]
+      responses:
+        "200":
+          description: Lista de sesiones CIAR
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CiarSesion"
+    post:
+      tags: [ciar]
+      operationId: crearCiarSesion
+      summary: Crear nueva sesión CIAR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fecha_sesion]
+              properties:
+                fecha_sesion:
+                  type: string
+                  format: date-time
+      responses:
+        "201":
+          description: Sesión CIAR creada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CiarSesion"
+
+  /ciar/{ciarId}/expedientes:
+    post:
+      tags: [ciar]
+      operationId: elevarExpedientesCiar
+      summary: Elevar expedientes a CIAR
+      parameters:
+        - name: ciarId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expedientes_ids, criterio]
+              properties:
+                expedientes_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                criterio:
+                  type: string
+                motivo:
+                  type: string
+      responses:
+        "200":
+          description: Expedientes elevados a CIAR
+
+  /ciar/{ciarId}/cerrar:
+    post:
+      tags: [ciar]
+      operationId: cerrarCiar
+      summary: Cerrar sesión CIAR (post-celebración)
+      parameters:
+        - name: ciarId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: CIAR cerrada
+
+  # -------------------------------------------------------
+  # REEXAMEN (Frontera/CIE – APR Art.43)
+  # -------------------------------------------------------
+  /frontera/expedientes/{caseId}/reexamen:
+    post:
+      tags: [frontera]
+      operationId: iniciarReexamen
+      summary: Iniciar reexamen de una solicitud en Frontera/CIE
+      description: >
+        El reexamen debe presentarse en un plazo máximo de 2 días hábiles
+        desde la fecha/hora de la inadmisión (APR Art.43.3).
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReexamenInput"
+      responses:
+        "201":
+          description: Reexamen iniciado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reexamen"
+        "422":
+          description: Presentación fuera de plazo (> 2 días hábiles)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    get:
+      tags: [frontera]
+      operationId: getReexamen
+      summary: Consultar estado del reexamen de un expediente
+      parameters:
+        - name: caseId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Estado del reexamen
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reexamen"
+
+  # -------------------------------------------------------
+  # MÓDULO IA – Similitudes y Fraude (LARES avanzado)
+  # -------------------------------------------------------
+  /ia/similitudes:
+    get:
+      tags: [ia]
+      operationId: listSimilitudes
+      summary: Listar similitudes detectadas entre solicitantes
+      parameters:
+        - name: estado
+          in: query
+          schema:
+            type: string
+            enum: [pendiente_revision, confirmada, descartada]
+        - name: tipo_similitud
+          in: query
+          schema:
+            type: string
+            enum: [duplicado_posible, mafia_fraude, biometria]
+        - name: score_min
+          in: query
+          schema:
+            type: number
+            format: float
+      responses:
+        "200":
+          description: Lista de similitudes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Similitud"
+
+  /ia/similitudes/{similitudId}:
+    patch:
+      tags: [ia]
+      operationId: resolverSimilitud
+      summary: Confirmar o descartar una similitud detectada
+      parameters:
+        - name: similitudId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado:
+                  type: string
+                  enum: [confirmada, descartada]
+                notas:
+                  type: string
+      responses:
+        "200":
+          description: Similitud actualizada
+
+  /ia/casos-fraude:
+    get:
+      tags: [ia]
+      operationId: listCasosFraude
+      summary: Listar posibles casos de mafia o fraude detectados por IA
+      description: >
+        Análisis basado en big data e IA sobre relatos de entrevista y patrones comunes.
+        Solo visible para perfiles Instructor y Supervisor de PI y Apátridas.
+        Umbral de score configurable por administrador. Soporta 'Ampliar búsqueda
+        a relaciones descartadas' mediante el parámetro incluir_descartados.
+      parameters:
+        - name: estado
+          in: query
+          schema:
+            type: string
+            enum: [pendiente_revision, confirmado, descartado]
+        - name: incluir_descartados
+          in: query
+          description: Si true, incluye casos por debajo del umbral mínimo configurado
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Lista de posibles casos de fraude
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    caso_id:
+                      type: string
+                      format: uuid
+                    descripcion:
+                      type: string
+                    score_fraude:
+                      type: number
+                      format: float
+                    estado:
+                      type: string
+                    expedientes_ids:
+                      type: array
+                      items:
+                        type: string
+                        format: uuid
+
+  /ia/casos-fraude/{casoId}:
+    patch:
+      tags: [ia]
+      operationId: resolverCasoFraude
+      summary: Confirmar o descartar un caso de mafia/fraude
+      parameters:
+        - name: casoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado:
+                  type: string
+                  enum: [confirmado, descartado]
+                notas:
+                  type: string
+      responses:
+        "200":
+          description: Caso actualizado
+
+  # -------------------------------------------------------
+  # ACCIONES MASIVAS
+  # -------------------------------------------------------
+  /acciones-masivas:
+    post:
+      tags: [acciones-masivas]
+      operationId: ejecutarAccionMasiva
+      summary: Ejecutar acción masiva sobre un conjunto de expedientes (asíncrona)
+      description: >
+        Ejecución en segundo plano. Los 3 tipos disponibles son:
+        asignacion_instructor (Supervisor), carga_informe_acnur (Instructor),
+        propuesta_resolucion_ciar (Instructor). Devuelve 202 Accepted con el ID
+        de la acción para seguimiento.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccionMasivaInput"
+      responses:
+        "202":
+          description: Acción masiva aceptada (procesamiento asíncrono)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccionMasiva"
+
+  /acciones-masivas/{accionId}:
+    get:
+      tags: [acciones-masivas]
+      operationId: getAccionMasiva
+      summary: Consultar estado de una acción masiva (Control de acciones)
+      parameters:
+        - name: accionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Estado de la acción masiva
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccionMasiva"
+
+  /acciones-masivas/{accionId}/reintentar:
+    post:
+      tags: [acciones-masivas]
+      operationId: reintentarAccionMasiva
+      summary: Reintentar expedientes fallidos de una acción masiva
+      description: >
+        Disponible solo cuando la acción está en estado 'parcial' o 'fallida'.
+        Reintenta únicamente los expedientes que fallaron en la ejecución anterior.
+      parameters:
+        - name: accionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: Reintento aceptado
+
+# -------------------------------------------------------
+# COMPONENTS
+# -------------------------------------------------------
+components:
+  parameters:
+    applicantId:
+      name: applicantId
+      in: path
+      required: true
+      schema:
+        type: string
+    caseId:
+      name: caseId
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Petición inválida
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Recurso no encontrado
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    # ---- Enums ----
+    TipoProcedimiento:
+      type: string
+      enum: [examen, acelerado, frontera]
+    TipoExpediente:
+      type: string
+      enum: [PI, AP, DU]
+    TipoSolicitud:
+      type: string
+      enum: [primera, posterior, alegacion_adicional]
+    VersionFlujo:
+      type: string
+      enum: [PREPEMA, POSTPEMA-v20260612]
+    FaseProcedimiento:
+      type: string
+      enum:
+        - TRIAGE
+        - FORMULACION
+        - REGISTRO
+        - FORMALIZACION
+        - INSTRUCCION
+        - ADMISIBILIDAD
+        - RESOLUCION
+        - NOTIFICACION
+        - RECURSO
+        - CERRADO
+    SentidoDecision:
+      type: string
+      enum: [favorable_refugio, favorable_subsidiaria, denegatoria, inadmisible, archivo]
+    TipoEntrevista:
+      type: string
+      enum: [formalizacion, instruccion, dublin]
+    TipoRetirada:
+      type: string
+      enum: [explicita, implicita]
+    MotivoProcedimientoFrontera:
+      type: string
+      enum:
+        - cuestiones_no_relacionadas
+        - alegaciones_incoherentes
+        - informacion_falsa_documentos
+        - retrasar_retorno
+        - tercer_pais_seguro
+        - seguridad_nacional_orden_publico
+        - solicitud_posterior_no_inadmisible
+        - nacionalidad_20pct
+    MotivoProcedimientoAcelerado:
+      type: string
+      enum:
+        - cuestiones_no_relacionadas
+        - alegaciones_incoherentes
+        - informacion_falsa_documentos
+        - retrasar_retorno
+        - tercer_pais_seguro
+        - seguridad_nacional_orden_publico
+        - solicitud_posterior_no_inadmisible
+        - entrada_estancia_ilegal_sin_justificacion
+        - entrada_estancia_legal_sin_justificacion
+        - nacionalidad_20pct
+
+    # ---- Solicitante ----
+    SolicitanteInput:
+      type: object
+      required: [nombre, nacionalidad, lugar_formulacion]
+      properties:
+        nombre:
+          type: string
+        apellidos:
+          type: string
+        fecha_nacimiento:
+          type: string
+          format: date
+        sexo:
+          type: string
+          enum: [masculino, femenino, desconocido]
+        nacionalidad:
+          type: string
+          description: ISO 3166-1 alpha-2
+        alega_apatrida:
+          type: boolean
+        lugar_formulacion:
+          type: string
+          enum: [territorio, puesto_fronterizo, SAR, cruce_no_autorizado, aeropuerto, puerto]
+        entrada_autorizada:
+          type: boolean
+        mena_flag:
+          type: boolean
+          default: false
+
+    SolicitantePatch:
+      type: object
+      properties:
+        sexo:
+          type: string
+          enum: [masculino, femenino, desconocido]
+        nacionalidad:
+          type: string
+        mena_flag:
+          type: boolean
+        alega_apatrida:
+          type: boolean
+
+    Solicitante:
+      allOf:
+        - $ref: "#/components/schemas/SolicitanteInput"
+        - type: object
+          properties:
+            applicant_id:
+              type: string
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+
+    VulnerabilidadInput:
+      type: object
+      properties:
+        triaje_realizado:
+          type: boolean
+        vulnerabilidades_detectadas:
+          type: array
+          items:
+            type: string
+            enum:
+              - menor
+              - menor_separado
+              - MENA
+              - trata_seres_humanos
+              - tortura
+              - mujer_embarazada
+              - violencia_genero
+              - discapacidad
+              - trastorno_mental
+              - familia_monoparental
+              - edad_avanzada
+              - LGTBI
+              - apatrida
+        garantias_aplicadas:
+          type: array
+          items:
+            type: string
+        evaluacion_necesidades_especiales:
+          type: boolean
+
+    Ubicacion:
+      type: object
+      properties:
+        ubicacion_id:
+          type: string
+        tipo:
+          type: string
+          enum: [aeropuerto, puerto, paso_terrestre, centro_acogida, CIE, domicilio_particular, otros]
+        descripcion:
+          type: string
+        fecha_inicio:
+          type: string
+          format: date-time
+        fecha_fin:
+          type: string
+          format: date-time
+
+    UbicacionInput:
+      type: object
+      required: [tipo, fecha_inicio]
+      properties:
+        tipo:
+          type: string
+          enum: [aeropuerto, puerto, paso_terrestre, centro_acogida, CIE, domicilio_particular, otros]
+        descripcion:
+          type: string
+        fecha_inicio:
+          type: string
+          format: date-time
+
+    # ---- Expediente ----
+    ExpedienteInput:
+      type: object
+      required: [applicant_id, tipo_expediente, tipo_solicitud, version_flujo]
+      properties:
+        applicant_id:
+          type: string
+        tipo_expediente:
+          $ref: "#/components/schemas/TipoExpediente"
+        tipo_solicitud:
+          $ref: "#/components/schemas/TipoSolicitud"
+        version_flujo:
+          $ref: "#/components/schemas/VersionFlujo"
+        procedimiento:
+          $ref: "#/components/schemas/TipoProcedimiento"
+
+    ExpedientePatch:
+      type: object
+      properties:
+        fase:
+          $ref: "#/components/schemas/FaseProcedimiento"
+        sentido_decision:
+          $ref: "#/components/schemas/SentidoDecision"
+        derecho_permanencia_admin:
+          type: boolean
+        derecho_permanencia_post_negativa:
+          type: boolean
+
+    Expediente:
+      allOf:
+        - $ref: "#/components/schemas/ExpedienteInput"
+        - type: object
+          properties:
+            case_id:
+              type: string
+            codigo_expediente:
+              type: string
+              description: "ES_<Organo>_<AAAA>_EXP_<Area><Tipo><AAAAMMDD><Pais><Prov><Seq>"
+            fase:
+              $ref: "#/components/schemas/FaseProcedimiento"
+            sentido_decision:
+              $ref: "#/components/schemas/SentidoDecision"
+            validado:
+              type: boolean
+            prioridad:
+              type: boolean
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+
+    ExpedienteResumen:
+      type: object
+      properties:
+        case_id:
+          type: string
+        codigo_expediente:
+          type: string
+        procedimiento:
+          $ref: "#/components/schemas/TipoProcedimiento"
+        fase:
+          $ref: "#/components/schemas/FaseProcedimiento"
+        prioridad:
+          type: boolean
+        dias_para_vencimiento:
+          type: integer
+
+    # ---- Procedimiento ----
+    ProcedimientoInput:
+      type: object
+      required: [tipo_procedimiento]
+      properties:
+        tipo_procedimiento:
+          $ref: "#/components/schemas/TipoProcedimiento"
+        motivos_frontera:
+          type: array
+          items:
+            $ref: "#/components/schemas/MotivoProcedimientoFrontera"
+        motivos_acelerado:
+          type: array
+          items:
+            $ref: "#/components/schemas/MotivoProcedimientoAcelerado"
+        motivo_cambio:
+          type: string
+        fecha_cambio:
+          type: string
+          format: date-time
+
+    CambioProcedimiento:
+      type: object
+      properties:
+        desde:
+          $ref: "#/components/schemas/TipoProcedimiento"
+        hacia:
+          $ref: "#/components/schemas/TipoProcedimiento"
+        motivo:
+          type: string
+        fecha:
+          type: string
+          format: date-time
+        actor:
+          type: string
+
+    PrioridadInput:
+      type: object
+      required: [prioridad]
+      properties:
+        prioridad:
+          type: boolean
+        motivo:
+          type: string
+          enum:
+            - solicitud_bien_fundada
+            - necesidades_acogida_especiales
+            - seguridad_nacional_orden_publico
+            - internado_obligatorio
+            - solicitud_posterior
+            - conductas_delictivas
+            - otros
+        motivo_otros_detalle:
+          type: string
+
+    RetiradaInput:
+      type: object
+      required: [tipo, razon_legal]
+      properties:
+        tipo:
+          $ref: "#/components/schemas/TipoRetirada"
+        razon_legal:
+          type: string
+        fase_en_que_ocurre:
+          $ref: "#/components/schemas/FaseProcedimiento"
+        fecha_ocurrencia:
+          type: string
+          format: date-time
+
+    # ---- Entrevista ----
+    EntrevistaInput:
+      type: object
+      required: [tipo_entrevista]
+      properties:
+        tipo_entrevista:
+          $ref: "#/components/schemas/TipoEntrevista"
+        fecha_realizacion:
+          type: string
+          format: date-time
+        realizada:
+          type: boolean
+          default: true
+        motivo_no_entrevista:
+          type: string
+          enum:
+            - decision_positiva_sin_entrevista
+            - sin_apto_por_circunstancias
+            - solicitud_posterior_declaracion_escrita
+            - inadmisible_sin_entrevista
+            - no_comparecencia
+            - persona_en_fuga
+        asistentes:
+          type: array
+          items:
+            type: string
+            enum: [solicitante, representante, interprete, asesor_juridico, mediador_cultural, otros]
+        solicitante_firma_acta:
+          type: boolean
+        motivo_no_firma:
+          type: string
+
+    Entrevista:
+      allOf:
+        - $ref: "#/components/schemas/EntrevistaInput"
+        - type: object
+          properties:
+            interview_id:
+              type: string
+            case_id:
+              type: string
+            audio_adjunto:
+              type: boolean
+            informe_adjunto:
+              type: boolean
+            transcripcion_adjunta:
+              type: boolean
+
+    # ---- Frontera ----
+    EstadoPlazos:
+      type: object
+      properties:
+        fecha_registro:
+          type: string
+          format: date-time
+        deadline_admin_6w:
+          type: string
+          format: date-time
+        deadline_total_12w:
+          type: string
+          format: date-time
+        deadline_total_16w_reubicacion:
+          type: string
+          format: date-time
+        resolucion_admin_dictada:
+          type: boolean
+        sentencia_primera_instancia:
+          type: boolean
+        alerta_6w_activa:
+          type: boolean
+        alerta_12w_activa:
+          type: boolean
+        entrada_territorio_requerida:
+          type: boolean
+
+    EntradaTerritorioInput:
+      type: object
+      required: [motivo, nuevo_procedimiento]
+      properties:
+        motivo:
+          type: string
+          enum:
+            - plazo_maximo_superado
+            - causa_art53_APR
+            - capacidad_adecuada
+            - cupo_maximo
+            - potestativo_sin_motivo_obligatorio
+        nuevo_procedimiento:
+          $ref: "#/components/schemas/TipoProcedimiento"
+        fecha_autorizacion:
+          type: string
+          format: date-time
+
+    # ---- Dublín ----
+    DublinLink:
+      type: object
+      properties:
+        dublin_id:
+          type: string
+        case_id:
+          type: string
+        hit_flag:
+          type: boolean
+        estado_responsable:
+          type: string
+        estado_dublin:
+          type: string
+          enum: [pendiente, responsable_es, traslado_autorizado, traslado_ejecutado, somos_responsables]
+
+    DublinLinkInput:
+      type: object
+      properties:
+        hit_flag:
+          type: boolean
+        estado_responsable:
+          type: string
+        estado_dublin:
+          type: string
+          enum: [pendiente, responsable_es, traslado_autorizado, traslado_ejecutado, somos_responsables]
+
+    # ---- Indicadores ----
+    CapacidadAdecuada:
+      type: object
+      properties:
+        capacidad_total:
+          type: integer
+          example: 3301
+        personas_en_frontera_asilo:
+          type: integer
+        personas_en_frontera_retorno:
+          type: integer
+        total_actual:
+          type: integer
+        umbral_superado:
+          type: boolean
+        fecha_calculo:
+          type: string
+          format: date-time
+
+    CupoFrontera:
+      type: object
+      properties:
+        periodo_inicio:
+          type: string
+          format: date
+        periodo_fin:
+          type: string
+          format: date
+        cupo_maximo:
+          type: integer
+          example: 6602
+        contador_actual:
+          type: integer
+        alerta_activa:
+          type: boolean
+        autorizado_por_comision:
+          type: boolean
+
+    IndicadorRetiradas:
+      type: object
+      properties:
+        mes:
+          type: string
+        total_retiradas:
+          type: integer
+        explicitas:
+          type: integer
+        implicitas:
+          type: integer
+        con_recurso:
+          type: integer
+
+    ReporteComision:
+      type: object
+      properties:
+        tipo:
+          type: string
+        fecha_generacion:
+          type: string
+          format: date-time
+        datos:
+          type: object
+          additionalProperties: true
+        exportable_url:
+          type: string
+
+    # ---- Genéricos ----
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+
+    RuleViolation:
+      type: object
+      properties:
+        rule_id:
+          type: string
+        descripcion:
+          type: string
+        campo_afectado:
+          type: string
+
+    # ---- Alertas ----
+    Alerta:
+      type: object
+      properties:
+        alerta_id:
+          type: string
+          format: uuid
+        expediente_id:
+          type: string
+          format: uuid
+        codigo_expediente:
+          type: string
+        solicitante:
+          type: string
+        tipo_alerta:
+          type: string
+          enum:
+            - deadline_admision_frontera
+            - deadline_admin_6w
+            - deadline_total_12w
+            - deadline_total_16w
+            - reexamen_fuera_plazo
+            - solicitud_urgente_cie
+            - solicitud_urgente_manual
+        estado:
+          type: string
+          enum: [pendiente, leida, resuelta, escalada]
+        fecha_limite:
+          type: string
+          format: date-time
+        dias_restantes:
+          type: integer
+        perfil_destinatario:
+          type: string
+        mensaje:
+          type: string
+
+    # ---- Citas ----
+    Cita:
+      type: object
+      properties:
+        cita_id:
+          type: string
+          format: uuid
+        expediente_id:
+          type: string
+          format: uuid
+        applicant_id:
+          type: string
+          format: uuid
+        tipo_cita:
+          type: string
+          enum: [formulacion, presentacion, segunda_entrevista, reexamen]
+        fecha_cita:
+          type: string
+          format: date-time
+        lugar:
+          type: string
+        interprete_requerido:
+          type: boolean
+        interprete_nombre:
+          type: string
+        interprete_idioma:
+          type: string
+        estado:
+          type: string
+          enum: [abierta, confirmada, celebrada, cancelada, modificada]
+
+    CitaInput:
+      type: object
+      required: [applicant_id, tipo_cita, fecha_cita]
+      properties:
+        applicant_id:
+          type: string
+          format: uuid
+        expediente_id:
+          type: string
+          format: uuid
+        tipo_cita:
+          type: string
+          enum: [formulacion, presentacion, segunda_entrevista, reexamen]
+        fecha_cita:
+          type: string
+          format: date-time
+        lugar:
+          type: string
+        interprete_requerido:
+          type: boolean
+        interprete_idioma:
+          type: string
+
+    # ---- CIAR ----
+    CiarSesion:
+      type: object
+      properties:
+        ciar_id:
+          type: string
+          format: uuid
+        numero_sesion:
+          type: integer
+        fecha_sesion:
+          type: string
+          format: date-time
+        estado:
+          type: string
+          enum: [planificada, abierta, celebrada, cancelada]
+        expedientes:
+          type: array
+          items:
+            type: string
+            format: uuid
+        miembros:
+          type: array
+          items:
+            type: object
+            properties:
+              usuario_id:
+                type: string
+              perfil:
+                type: string
+              asistencia:
+                type: boolean
+
+    # ---- Reexamen ----
+    ReexamenInput:
+      type: object
+      required: [expediente_id, fecha_inicio_reexamen]
+      properties:
+        expediente_id:
+          type: string
+          format: uuid
+        fecha_inicio_reexamen:
+          type: string
+          format: date-time
+        fecha_firma_manual:
+          type: string
+          format: date-time
+        decision_reexamen:
+          type: string
+          enum: [favorable_refugio, favorable_subsidiaria, denegatoria, inadmisible, archivo]
+
+    Reexamen:
+      type: object
+      properties:
+        reexamen_id:
+          type: string
+          format: uuid
+        expediente_id:
+          type: string
+          format: uuid
+        fecha_inicio_reexamen:
+          type: string
+          format: date-time
+        fuera_de_plazo:
+          type: boolean
+        decision_reexamen:
+          type: string
+        fecha_decision:
+          type: string
+          format: date-time
+
+    # ---- Similitudes IA ----
+    Similitud:
+      type: object
+      properties:
+        similitud_id:
+          type: string
+          format: uuid
+        applicant_id_a:
+          type: string
+          format: uuid
+        applicant_id_b:
+          type: string
+          format: uuid
+        tipo_similitud:
+          type: string
+          enum: [duplicado_posible, mafia_fraude, biometria]
+        score_similitud:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+        estado:
+          type: string
+          enum: [pendiente_revision, confirmada, descartada]
+        campos_similares:
+          type: array
+          items:
+            type: string
+
+    # ---- Acciones masivas ----
+    AccionMasivaInput:
+      type: object
+      required: [tipo_accion, expedientes_ids]
+      properties:
+        tipo_accion:
+          type: string
+          # 3 tipos reales según Manual v1.7 sección 17.2
+          enum: [asignacion_instructor, carga_informe_acnur, propuesta_resolucion_ciar]
+        expedientes_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        parametros:
+          type: object
+          description: >
+            Parámetros adicionales según tipo_accion:
+            - asignacion_instructor: {instructor_id: "..."}
+            - carga_informe_acnur: {documento_base64: "..."}
+            - propuesta_resolucion_ciar: {criterio_ciar: "...", motivo_ciar: "...", plantilla_id: "...", ciar_id: "..."}
+          additionalProperties: true
+
+    AccionMasiva:
+      type: object
+      properties:
+        accion_masiva_id:
+          type: string
+          format: uuid
+        tipo_accion:
+          type: string
+        estado:
+          type: string
+          enum: [en_proceso, completada, fallida, parcial]
+        expedientes_ok:
+          type: array
+          items:
+            type: string
+            format: uuid
+        expedientes_error:
+          type: array
+          items:
+            type: string
+            format: uuid
+        error_mensaje:
+          type: string
+          description: Descripción del error para expedientes fallidos
+        iniciada_en:
+          type: string
+          format: date-time
+        completada_en:
+          type: string
+          format: date-time

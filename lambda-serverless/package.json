@@ -1,0 +1,14 @@
+{
+  "name": "union-response-ingestion",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Serverless deployment for Union response ingestion",
+  "scripts": {
+    "validate": "serverless print --stage dev --region us-east-1",
+    "deploy:dev": "serverless deploy --stage dev --region us-east-1"
+  },
+  "devDependencies": {
+    "serverless": "^3.39.0",
+    "serverless-python-requirements": "^6.1.2"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "aws_region": "us-east-1",
+  "bucket_name": "proyecto-union-responses",
+  "root_path": "C:\\Users\\oscar.gallo\\Documents\\ProyectoUnionResponses\\Respond",
+  "lake_prefix": "lake/union_responses",
+  "audit_prefix": "audit",
+  "target_file_stem": "afiliados_polars_optimized_con_pac",
+  "target_extension": ".xlsx",
+  "state_csv_path": ".state/file_state.csv",
+  "run_logs_dir": "logs",
+  "local_parquet_dir": ".staging/parquet",
+  "run_crawler_on_change": true,
+  "glue_crawler_name": "union-responses-crawler"
+}

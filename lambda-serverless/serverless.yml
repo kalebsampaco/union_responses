@@ -1,0 +1,62 @@
+service: union-response-ingestion
+frameworkVersion: '3'
+
+plugins:
+  - serverless-python-requirements
+
+provider:
+  name: aws
+  runtime: python3.12
+  stage: ${opt:stage, 'dev'}
+  region: us-east-1
+  timeout: 900
+  memorySize: 1024
+  environment:
+    CONTROL_PREFIX: ${env:CONTROL_PREFIX, 'audit/control-data/lambda'}
+    NORMALIZED_PREFIX: ${env:NORMALIZED_PREFIX, 'staging/normalized'}
+    ENABLE_AURORA_INSERT: ${env:ENABLE_AURORA_INSERT, 'false'}
+    AURORA_TABLE: ${env:AURORA_TABLE, 'union_responses'}
+    DB_HOST: ${env:DB_HOST, ''}
+    DB_PORT: ${env:DB_PORT, '3306'}
+    DB_USER: ${env:DB_USER, ''}
+    DB_PASSWORD: ${env:DB_PASSWORD, ''}
+    DB_NAME: ${env:DB_NAME, ''}
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - s3:GetObject
+            - s3:PutObject
+            - s3:ListBucket
+          Resource:
+            - arn:aws:s3:::${param:bucketName}
+            - arn:aws:s3:::${param:bucketName}/*
+
+params:
+  default:
+    bucketName: ${env:BUCKET_NAME, 'replace-me-bucket'}
+
+package:
+  patterns:
+    - src/**
+    - '!tests/**'
+
+custom:
+  pythonRequirements:
+    fileName: requirements.txt
+    dockerizePip: false
+    slim: true
+    strip: false
+
+functions:
+  ingestXlsx:
+    handler: src/handler.lambda_handler
+    events:
+      - s3:
+          bucket: ${param:bucketName}
+          event: s3:ObjectCreated:*
+          rules:
+            - prefix: respond/
+            - suffix: .xlsx
+          existing: true

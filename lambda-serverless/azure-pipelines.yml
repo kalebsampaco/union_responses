@@ -1,0 +1,95 @@
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+
+pr:
+  branches:
+    include:
+      - main
+      - develop
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  AWS_REGION: us-east-1
+  STAGE: dev
+
+stages:
+  - stage: Validate
+    displayName: Validate and Test
+    jobs:
+      - job: LintAndUnit
+        displayName: Syntax and Unit Tests
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+
+          - script: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+              pip install pytest
+            displayName: Install Python dependencies
+
+          - script: |
+              python -m py_compile src/handler.py
+            displayName: Validate Python syntax
+
+          - script: |
+              pytest -q
+            displayName: Run unit tests
+
+          - script: |
+              npm install
+            displayName: Install Node dependencies
+
+          - script: |
+              npx serverless print --stage $(STAGE) --region $(AWS_REGION)
+            displayName: Validate Serverless template
+
+  - stage: Deploy
+    displayName: Deploy Lambda
+    dependsOn: Validate
+    condition: succeeded()
+    jobs:
+      - job: DeployServerless
+        displayName: Serverless Deploy
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.12'
+
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+
+          - script: |
+              python -m pip install --upgrade pip
+              pip install -r requirements.txt
+              npm install
+            displayName: Install dependencies
+
+          - script: |
+              npx serverless deploy --stage $(STAGE) --region $(AWS_REGION)
+            displayName: Deploy stack
+            env:
+              AWS_ACCESS_KEY_ID: $(AWS_ACCESS_KEY_ID)
+              AWS_SECRET_ACCESS_KEY: $(AWS_SECRET_ACCESS_KEY)
+              AWS_REGION: $(AWS_REGION)
+              BUCKET_NAME: $(BUCKET_NAME)
+              CONTROL_PREFIX: $(CONTROL_PREFIX)
+              NORMALIZED_PREFIX: $(NORMALIZED_PREFIX)
+              ENABLE_AURORA_INSERT: $(ENABLE_AURORA_INSERT)
+              DB_HOST: $(DB_HOST)
+              DB_PORT: $(DB_PORT)
+              DB_USER: $(DB_USER)
+              DB_PASSWORD: $(DB_PASSWORD)
+              DB_NAME: $(DB_NAME)
+              AURORA_TABLE: $(AURORA_TABLE)
