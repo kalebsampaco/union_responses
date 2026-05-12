@@ -1,0 +1,9 @@
+.notebook
+.venv
+lambda-serverless/
+openspec_input_all
+.notebook/*
+.venv/*
+lambda-serverless/*
+openspec_input_all/*
+openspec_input_all.rar

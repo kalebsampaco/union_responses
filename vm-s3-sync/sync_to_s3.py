@@ -3,6 +3,7 @@ import csv
 import datetime as dt
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -16,6 +17,7 @@ import pandas as pd
 YEAR_RE = re.compile(r"^\d{4}$")
 MONTH_RE = re.compile(r"^\d{2}-.+")
 NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+LOGGER = logging.getLogger("sync_to_s3")
 
 
 @dataclass
@@ -27,6 +29,17 @@ class FileCandidate:
 
 def utc_now() -> str:
     return dt.datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+
+
+def setup_logging(log_level: str) -> None:
+    level_name = (log_level or "INFO").upper()
+    level = getattr(logging, level_name, logging.INFO)
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    LOGGER.info("Logger inicializado con nivel=%s", logging.getLevelName(level))
 
 
 def load_config(config_path: Path) -> dict:
@@ -42,6 +55,8 @@ def load_config(config_path: Path) -> dict:
 
     cfg.setdefault("target_file_stem", "afiliados_polars_optimized_con_pac")
     cfg.setdefault("target_extension", ".xlsx")
+    cfg.setdefault("target_file_names", [])
+    cfg.setdefault("target_file_prefixes", [])
     cfg.setdefault("state_csv_path", ".state/file_state.csv")
     cfg.setdefault("run_logs_dir", "logs")
     cfg.setdefault("local_parquet_dir", ".staging/parquet")
@@ -100,7 +115,48 @@ def save_state(state_csv_path: Path, state: Dict[str, dict]) -> None:
             writer.writerow(state[key])
 
 
-def discover_candidates(root: Path, target_stem: str, target_ext: str) -> List[FileCandidate]:
+def discover_candidates(
+    root: Path,
+    target_stem: str,
+    target_ext: str,
+    target_file_names: List[str],
+    target_file_prefixes: List[str],
+) -> List[FileCandidate]:
+    supported_extensions = {".xlsx", ".csv"}
+    explicit_names = {
+        name.strip().lower()
+        for name in target_file_names
+        if str(name).strip()
+    }
+    explicit_prefixes = [
+        pfx.strip().lower()
+        for pfx in target_file_prefixes
+        if str(pfx).strip()
+    ]
+
+    if explicit_names or explicit_prefixes:
+        selected: List[FileCandidate] = []
+        for base, _, files in os.walk(root):
+            base_path = Path(base)
+            for filename in files:
+                lower_name = filename.lower()
+                if Path(lower_name).suffix not in supported_extensions:
+                    continue
+                if lower_name not in explicit_names and not any(
+                    lower_name.startswith(prefix) for prefix in explicit_prefixes
+                ):
+                    continue
+                fpath = base_path / filename
+                stat = fpath.stat()
+                selected.append(
+                    FileCandidate(
+                        file_path=fpath,
+                        size=stat.st_size,
+                        mtime=int(stat.st_mtime),
+                    )
+                )
+        return sorted(selected, key=lambda c: str(c.file_path).lower())
+
     grouped: Dict[str, List[FileCandidate]] = {}
     stem_lower = target_stem.lower()
     ext_lower = target_ext.lower()
@@ -170,9 +226,21 @@ def infer_lake_s3_key(file_path: Path, root_path: Path, lake_prefix: str) -> str
     year, month_norm, day_folder = infer_partition_info(file_path, root_path)
     file_name = f"{file_path.stem}.parquet"
     prefix = lake_prefix.strip("/")
+    dataset_prefix = infer_dataset_prefix(file_path.name)
     return (
-        f"{prefix}/year={year}/month={month_norm}/day_folder={day_folder}/{file_name}"
+        f"{prefix}/{dataset_prefix}/year={year}/month={month_norm}/day_folder={day_folder}/{file_name}"
     )
+
+
+def infer_dataset_prefix(file_name: str) -> str:
+    lower_name = file_name.lower()
+    if lower_name.startswith("contratos_at_dev_"):
+        return "contratos_at_dev"
+    if lower_name.startswith("resultado_validacion_historicos_"):
+        return "resultado_validacion_historicos"
+    if lower_name.startswith("0202_afiliados_polars_optimized_con_pac"):
+        return "afiliados_polars_optimized_con_pac"
+    return "otros"
 
 
 def sanitize_column(name: str, position: int) -> str:
@@ -198,20 +266,100 @@ def normalize_columns(cols: List[str]) -> List[str]:
     return result
 
 
+def normalize_object_columns_for_parquet(df: pd.DataFrame, source_name: str) -> pd.DataFrame:
+    object_cols = list(df.select_dtypes(include=["object"]).columns)
+    if not object_cols:
+        return df
+
+    LOGGER.info(
+        "Archivo=%s columnas object detectadas=%s",
+        source_name,
+        len(object_cols),
+    )
+
+    for col in object_cols:
+        non_null = df[col].dropna()
+        if non_null.empty:
+            df[col] = df[col].astype("string")
+            continue
+
+        type_counts = non_null.map(lambda v: type(v).__name__).value_counts().to_dict()
+        LOGGER.info(
+            "Archivo=%s columna=%s tipos_detectados=%s",
+            source_name,
+            col,
+            type_counts,
+        )
+
+        def normalize_value(v):
+            if pd.isna(v):
+                return v
+            if isinstance(v, (bytes, bytearray)):
+                return v.decode("utf-8", errors="replace")
+            return str(v)
+
+        # Convertimos columnas object a string para estabilizar schema en pyarrow.
+        df[col] = df[col].map(normalize_value).astype("string")
+
+    return df
+
+
+def read_csv_with_fallback(source_file: Path) -> pd.DataFrame:
+    try:
+        return pd.read_csv(source_file, encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        return pd.read_csv(source_file, encoding="latin-1")
+
+
 def convert_xlsx_to_parquet(
     source_file: Path,
     parquet_file: Path,
     source_sha: str,
 ) -> Tuple[int, int]:
+    LOGGER.info("Leyendo XLSX: %s", source_file)
     df = pd.read_excel(source_file, engine="openpyxl")
     df.columns = normalize_columns([str(c) for c in df.columns])
+    df = normalize_object_columns_for_parquet(df, source_file.name)
     df["ingestion_ts_utc"] = utc_now()
     df["source_file"] = source_file.name
     df["source_sha256"] = source_sha
 
     parquet_file.parent.mkdir(parents=True, exist_ok=True)
+    LOGGER.info("Escribiendo parquet: %s", parquet_file)
     df.to_parquet(parquet_file, index=False, engine="pyarrow", compression="snappy")
     return len(df), len(df.columns)
+
+
+def convert_csv_to_parquet(
+    source_file: Path,
+    parquet_file: Path,
+    source_sha: str,
+) -> Tuple[int, int]:
+    LOGGER.info("Leyendo CSV: %s", source_file)
+    df = read_csv_with_fallback(source_file)
+    df.columns = normalize_columns([str(c) for c in df.columns])
+    df = normalize_object_columns_for_parquet(df, source_file.name)
+    df["ingestion_ts_utc"] = utc_now()
+    df["source_file"] = source_file.name
+    df["source_sha256"] = source_sha
+
+    parquet_file.parent.mkdir(parents=True, exist_ok=True)
+    LOGGER.info("Escribiendo parquet: %s", parquet_file)
+    df.to_parquet(parquet_file, index=False, engine="pyarrow", compression="snappy")
+    return len(df), len(df.columns)
+
+
+def convert_source_to_parquet(
+    source_file: Path,
+    parquet_file: Path,
+    source_sha: str,
+) -> Tuple[int, int]:
+    suffix = source_file.suffix.lower()
+    if suffix == ".xlsx":
+        return convert_xlsx_to_parquet(source_file, parquet_file, source_sha)
+    if suffix == ".csv":
+        return convert_csv_to_parquet(source_file, parquet_file, source_sha)
+    raise ValueError(f"Extension no soportada para conversion: {source_file.name}")
 
 
 def s3_object_exists(bucket: str, key: str, region: str) -> bool:
@@ -274,6 +422,8 @@ def start_crawler_if_needed(crawler_name: str, region: str) -> Tuple[bool, str]:
 
 
 def main() -> int:
+    setup_logging(os.environ.get("SYNC_LOG_LEVEL", "INFO"))
+
     parser = argparse.ArgumentParser(
         description="Convierte XLSX a Parquet y sincroniza a S3 con control delta"
     )
@@ -283,11 +433,13 @@ def main() -> int:
     try:
         cfg = load_config(Path(args.config))
     except Exception as e:
+        LOGGER.exception("Error cargando configuracion desde %s", args.config)
         print(f"Error cargando configuracion: {e}")
         return 1
 
     root_path = Path(cfg["root_path"])
     if not root_path.exists():
+        LOGGER.error("No existe la ruta raiz: %s", root_path)
         print(f"No existe la ruta raiz: {root_path}")
         return 1
 
@@ -300,18 +452,34 @@ def main() -> int:
     local_parquet_dir = Path(cfg["local_parquet_dir"])
 
     state = load_state(state_csv_path)
-    candidates = discover_candidates(root_path, cfg["target_file_stem"], cfg["target_extension"])
+    LOGGER.info("Registros cargados en state: %s", len(state))
+    candidates = discover_candidates(
+        root_path,
+        cfg["target_file_stem"],
+        cfg["target_extension"],
+        cfg.get("target_file_names", []),
+        cfg.get("target_file_prefixes", []),
+    )
 
     run_id = dt.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
     records: List[dict] = []
     any_uploaded = False
 
+    LOGGER.info(
+        "Inicio run_id=%s bucket=%s root_path=%s candidatos=%s",
+        run_id,
+        bucket,
+        root_path,
+        len(candidates),
+    )
     print(f"Archivos candidatos detectados: {len(candidates)}")
 
-    for candidate in candidates:
+    total = len(candidates)
+    for idx, candidate in enumerate(candidates, start=1):
         file_path = candidate.file_path
         file_key = str(file_path)
         old = state.get(file_key)
+        LOGGER.info("[%s/%s] Procesando archivo: %s", idx, total, file_path)
 
         record = {
             "run_id": run_id,
@@ -330,6 +498,7 @@ def main() -> int:
         }
 
         if old and int(old.get("size", "0")) == candidate.size and int(old.get("mtime", "0")) == candidate.mtime:
+            LOGGER.info("[%s/%s] Skip por size/mtime sin cambios: %s", idx, total, file_path.name)
             record["status"] = "skip"
             record["reason"] = "sin_cambios_size_mtime"
             record["source_sha256"] = old.get("source_sha256", "")
@@ -344,6 +513,7 @@ def main() -> int:
         record["source_sha256"] = source_sha
 
         if old and old.get("source_sha256") == source_sha:
+            LOGGER.info("[%s/%s] Skip por hash sin cambios: %s", idx, total, file_path.name)
             state[file_key] = {
                 "file_path": file_key,
                 "size": str(candidate.size),
@@ -377,13 +547,15 @@ def main() -> int:
         )
 
         try:
-            rows, cols = convert_xlsx_to_parquet(file_path, local_parquet_path, source_sha)
+            LOGGER.info("[%s/%s] Convirtiendo a parquet: %s", idx, total, file_path.name)
+            rows, cols = convert_source_to_parquet(file_path, local_parquet_path, source_sha)
             parquet_sha = file_sha256(local_parquet_path)
             record["parquet_sha256"] = parquet_sha
             record["rows"] = str(rows)
             record["columns"] = str(cols)
 
             if s3_object_exists(bucket, s3_key, region):
+                LOGGER.info("[%s/%s] Objeto existe en S3, creando backup audit: %s", idx, total, s3_key)
                 ts = dt.datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
                 partition_path = s3_key.rsplit("/", 1)[0]
                 lake_prefix_clean = lake_prefix.strip("/")
@@ -396,6 +568,7 @@ def main() -> int:
                 record["audit_key"] = audit_key
 
             upload_file(local_parquet_path, bucket, s3_key, region)
+            LOGGER.info("[%s/%s] Upload completado: s3://%s/%s", idx, total, bucket, s3_key)
             any_uploaded = True
 
             state[file_key] = {
@@ -412,14 +585,17 @@ def main() -> int:
             record["status"] = "uploaded"
             record["reason"] = "parquet_nuevo_o_actualizado"
         except Exception as e:
+            LOGGER.exception("[%s/%s] Error procesando archivo: %s", idx, total, file_path)
             record["status"] = "error"
             record["reason"] = str(e)
 
         records.append(record)
 
     save_state(state_csv_path, state)
+    LOGGER.info("State guardado en: %s", state_csv_path)
 
     run_log_path = append_run_log(run_logs_dir, run_id, records)
+    LOGGER.info("Run CSV guardado en: %s", run_log_path)
     try:
         upload_file(
             run_log_path,
@@ -440,6 +616,7 @@ def main() -> int:
             region,
         )
     except Exception as e:
+        LOGGER.warning("No se pudo subir control-data a S3: %s", e)
         print(f"Advertencia: no se pudo subir algun control-data a S3: {e}")
 
     crawler_status = "crawler_no_ejecutado"
@@ -453,6 +630,14 @@ def main() -> int:
     print(
         f"Resumen run_id={run_id} uploaded={uploaded} skipped={skipped} "
         f"errors={errors} crawler={crawler_status}"
+    )
+    LOGGER.info(
+        "Resumen run_id=%s uploaded=%s skipped=%s errors=%s crawler=%s",
+        run_id,
+        uploaded,
+        skipped,
+        errors,
+        crawler_status,
     )
     return 0 if errors == 0 else 2
 

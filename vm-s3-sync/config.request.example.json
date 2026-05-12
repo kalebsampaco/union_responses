@@ -1,0 +1,20 @@
+{
+  "aws_region": "us-east-1",
+  "bucket_name": "proyecto-union-responses",
+  "root_path": "C:\\Users\\oscar.gallo\\Documents\\ProyectoUnionResponses\\Request",
+  "lake_prefix": "lake/request_union",
+  "audit_prefix": "audit/request",
+  "target_file_prefixes": [
+    "AT_DEV_",
+    "ATHENA_DEV_"
+  ],
+  "target_extensions": [
+    ".xlsx",
+    ".csv"
+  ],
+  "state_csv_path": ".state/request_file_state.csv",
+  "run_logs_dir": "logs/request",
+  "local_parquet_dir": ".staging/request_parquet",
+  "run_crawler_on_change": true,
+  "glue_crawler_name": "union_request"
+}

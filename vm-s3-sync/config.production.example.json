@@ -6,6 +6,12 @@
   "audit_prefix": "audit",
   "target_file_stem": "afiliados_polars_optimized_con_pac",
   "target_extension": ".xlsx",
+  "target_file_names": [],
+  "target_file_prefixes": [
+    "0202_afiliados_polars_optimized_con_pac",
+    "Contratos_AT_DEV_",
+    "resultado_validacion_historicos_"
+  ],
   "state_csv_path": ".state/file_state.csv",
   "run_logs_dir": "logs",
   "local_parquet_dir": ".staging/parquet",

@@ -65,6 +65,42 @@ schtasks /Create /TN "UnionResponses-Daily-Sync" /TR "C:\ruta\vm-s3-sync\run_syn
 
 Hora sugerida: `01:10` (America/Bogota).
 
+## Pipeline separado para Request
+
+Se incluyo un flujo independiente para no mezclar Request y Response:
+
+- Script: `sync_request_to_s3.py`
+- Config: `config.request.json` (copiar desde `config.request.example.json`)
+- Runner: `run_sync_request.bat`
+
+Reglas del flujo Request:
+
+- Escanea recursivamente bajo `Request/...`.
+- Solo procesa archivos ubicados en carpetas finales con formato `N-Mes` (ej: `1-Enero`, `9-Septiembre`, `2-Febrero`).
+- Solo toma archivos que comienzan por `AT_DEV_` o `ATHENA_DEV_`.
+- Lee fecha desde el sufijo del nombre:
+   - `_20260123-25` -> day_folder `23-25`
+   - `_20260126` -> day_folder `26`
+- Convierte a Parquet y sube a prefijo S3 independiente del Response.
+
+Ejemplo de config Request:
+
+```json
+{
+   "aws_region": "us-east-1",
+   "bucket_name": "proyecto-union-responses",
+   "root_path": "C:\\Users\\oscar.gallo\\Documents\\ProyectoUnionResponses\\Request",
+   "lake_prefix": "lake/union_requests/request_dev",
+   "glue_crawler_name": "union-requests-crawler"
+}
+```
+
+Ejecucion manual Request:
+
+```bat
+python sync_request_to_s3.py --config config.request.json
+```
+
 ## Glue Crawler y Athena
 
 1. Crear un Glue Crawler sobre:

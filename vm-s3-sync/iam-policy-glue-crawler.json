@@ -1,0 +1,41 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "GlueReadParquetLake",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::proyecto-union-responses",
+        "arn:aws:s3:::proyecto-union-responses/lake/union_responses/*",
+        "arn:aws:s3:::proyecto-union-responses/audit/*"
+      ]
+    },
+    {
+      "Sid": "GlueWriteMetadata",
+      "Effect": "Allow",
+      "Action": [
+        "glue:UpdateDatabase",
+        "glue:UpdateTable",
+        "glue:UpdatePartition",
+        "glue:CreateTable",
+        "glue:BatchCreatePartition",
+        "glue:BatchUpdatePartition"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "GlueCrawlerLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": "arn:aws:logs:*:*:log-group:/aws-glue/*"
+    }
+  ]
+}
